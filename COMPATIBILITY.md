@@ -18,9 +18,9 @@ utree carries tree's full line-drawing table — all 16 charset families (Shift_
 
 tree resolves -u/-g names through getpwuid/getgrgid, which honors NSS (LDAP, sssd, ...). utree parses /etc/passwd and /etc/group directly and falls back to the numeric id, so names served only by NSS sources print numerically.
 
-### libc strftime: -D dates and --timefmt use chrono
+### libc strftime: -D dates and --timefmt use jiff
 
-Local-time conversion and strftime come from the chrono crate rather than libc. Timezone rules are read from the same tzdata, but a --timefmt with conversion specifiers chrono does not know prints the format string verbatim instead of libc's implementation-defined output.
+Local-time conversion and strftime come from the jiff crate rather than libc, with the locale-dependent conversions (`%c`, `%x`, `%X`, `%r`) in their POSIX C-locale form. Before formatting, utree rewrites the --timefmt string the way glibc reads it: `E` and `O` modifiers are dropped where glibc accepts them, and conversions glibc does not know (including jiff extensions such as `%N`, `%Q` and `%f`) are printed literally, padded to their width. Timezone rules are read from the same tzdata. What remains different are formats jiff rejects outright, such as repeated flags (`%__H`) or a width on a composite conversion (`%7R`): utree prints the whole format string verbatim there, where glibc prints its own output.
 
 ### Unsupported options fail loudly
 

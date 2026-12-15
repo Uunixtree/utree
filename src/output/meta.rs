@@ -75,34 +75,94 @@ const SIXMONTHS: i64 = 6 * 31 * 24 * 60 * 60;
 
 /// tree's do_date(): --timefmt, else "%b %e  %Y" for old files and
 /// "%b %e %R" for recent ones. Invalid --timefmt specifiers fall back
-/// to the raw format string (chrono's Display would panic on them).
+/// to the raw format string.
 pub fn do_date(t: i64, opts: &Options, now: i64) -> Vec<u8> {
-    use chrono::TimeZone;
-    let Some(dt) = chrono::Local.timestamp_opt(t, 0).single() else {
+    use jiff::fmt::strtime::{BrokenDownTime, Config, PosixCustom};
+    let Ok(ts) = jiff::Timestamp::from_second(t) else {
         return Vec::new();
     };
-    let fmt = match &opts.timefmt {
-        Some(fmt) => String::from_utf8_lossy(fmt).into_owned(),
+    let zdt = ts.to_zoned_datetime(jiff::tz::TimeZone::system());
+    let fmt: &[u8] = match &opts.timefmt {
+        Some(fmt) => fmt,
         None => {
             if t > now || t + SIXMONTHS < now {
-                "%b %e  %Y".to_string()
+                b"%b %e  %Y"
             } else {
-                "%b %e %R".to_string()
+                b"%b %e %R"
             }
         }
     };
-    let items: Vec<_> = chrono::format::StrftimeItems::new(&fmt).collect();
-    if items
-        .iter()
-        .any(|i| matches!(i, chrono::format::Item::Error))
-    {
-        return fmt.into_bytes();
+    let config = Config::new().custom(PosixCustom::new());
+    match BrokenDownTime::from(&zdt).to_string_with_config(&config, glibc_strftime_format(fmt)) {
+        Ok(s) => s.into_bytes(),
+        Err(_) => fmt.to_vec(),
     }
-    format!(
-        "{}",
-        dt.format_with_items(chrono::format::StrftimeItems::new(&fmt))
-    )
-    .into_bytes()
+}
+
+fn glibc_strftime_format(fmt: &[u8]) -> Vec<u8> {
+    const CONVERSIONS: &[u8] = b"aAbBcCdDeFgGhHIjklmMnpPrRsStTuUVwWxXyYzZ%";
+    const E_MODIFIED: &[u8] = b"cCxXyY";
+    const O_MODIFIED: &[u8] = b"deHImMSuUVwWy";
+    let mut out = Vec::with_capacity(fmt.len());
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] != b'%' {
+            out.push(fmt[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        let mut pad = Some(b' ');
+        while i < fmt.len() && b"_-0^#".contains(&fmt[i]) {
+            match fmt[i] {
+                b'-' => pad = None,
+                b'0' => pad = Some(b'0'),
+                b'_' => pad = Some(b' '),
+                _ => {}
+            }
+            i += 1;
+        }
+        let mut width = 0usize;
+        while i < fmt.len() && fmt[i].is_ascii_digit() {
+            width = width
+                .saturating_mul(10)
+                .saturating_add(usize::from(fmt[i] - b'0'));
+            i += 1;
+        }
+        let prefix_end = i;
+        let modifier = fmt.get(i).copied().filter(|&c| c == b'E' || c == b'O');
+        if modifier.is_some() {
+            i += 1;
+        }
+        let conversion = fmt.get(i).copied();
+        let supported = match (modifier, conversion) {
+            (None, Some(c)) => CONVERSIONS.contains(&c),
+            (Some(b'E'), Some(c)) => E_MODIFIED.contains(&c),
+            (Some(_), Some(c)) => O_MODIFIED.contains(&c),
+            _ => false,
+        };
+        if supported {
+            out.extend_from_slice(&fmt[start..prefix_end]);
+            out.push(fmt[i]);
+            i += 1;
+        } else {
+            let end = (i + usize::from(conversion.is_some())).min(fmt.len());
+            if let Some(pad) = pad {
+                for _ in (end - start)..width {
+                    out.push(pad);
+                }
+            }
+            for &b in &fmt[start..end] {
+                if b == b'%' {
+                    out.push(b'%');
+                }
+                out.push(b);
+            }
+            i = end;
+        }
+    }
+    out
 }
 
 /// uid/gid to name, numeric fallback — tree uses getpwuid/getgrgid;
