@@ -80,7 +80,7 @@ impl InfoStack {
     pub fn push_file(&mut self, file: &Path) {
         if let Some(comments) = parse_info_file(file) {
             self.stack.push(InfoFile {
-                base: Vec::new(),
+                base: b".".to_vec(),
                 rel: None,
                 comments,
             });
