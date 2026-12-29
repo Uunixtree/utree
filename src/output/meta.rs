@@ -56,14 +56,14 @@ pub fn psize(size: i64, opts: &Options) -> Vec<u8> {
             size /= base;
         }
         if idx == 0 {
-            format!(" {size:4}").into_bytes()
+            format!(" {size:5}").into_bytes()
         } else {
             let value = (size as f32) / (base as f32);
             let unit = units[idx] as char;
             if (size + 52) / base >= 10 {
-                format!(" {value:3.0}{unit}").into_bytes()
+                format!(" {value:4.0}{unit}").into_bytes()
             } else {
-                format!(" {value:3.1}{unit}").into_bytes()
+                format!(" {value:4.1}{unit}").into_bytes()
             }
         }
     } else {
